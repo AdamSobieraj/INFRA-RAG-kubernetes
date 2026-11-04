@@ -1,0 +1,175 @@
+# NetworkPolicy — network segmentation for the prod cluster.
+#
+# CAVEAT: the default Docker Desktop CNI does NOT enforce NetworkPolicy, so on
+# the local cluster these are applied but ignored by the data plane. They are
+# correct for a real cluster running a NetPol-capable CNI (Calico, Cilium,
+# Weave Net). That is why they live in the prod overlay, not base.
+#
+# Model: default-deny all INGRESS, then allow exactly the call chain:
+#   ingress-nginx -> UI:80 -> API:8000 -> agent-mcp:9000 -> {qdrant, minio, postgres}
+#   API/worker -> redis:6379
+# Egress is left open (the app reaches external LLMs on the LAN); tighten with
+# an egress policy if you want to lock that down too.
+#
+# The MinIO web console (9001) is intentionally NOT allowed to other Pods —
+# under default-deny it is closed. Reach it via a dedicated ingress or
+# `kubectl port-forward` if you need to inspect buckets.
+---
+# 1. Default-deny all ingress to every Pod in the namespace.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+spec:
+  podSelector: {}
+  policyTypes:
+    - Ingress
+---
+# 2. UI: from the Ingress controller only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ui-from-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: iso-insight-ui
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 80
+---
+# 3. API: only the UI may call it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-api-from-ui
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: iso-insight-api
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: iso-insight-ui
+      ports:
+        - protocol: TCP
+          port: 8000
+---
+# 4. agent-mcp: only the API may call the RAG tool.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-mcp-from-api
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agent-mcp
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: iso-insight-api
+      ports:
+        - protocol: TCP
+          port: 9000
+---
+# 5. Redis: the API and the worker (broker + result backend).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-redis-from-app
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: iso-insight-api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: iso-insight-worker
+      ports:
+        - protocol: TCP
+          port: 6379
+---
+# 6. Qdrant: only the MCP tier.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-qdrant-from-mcp
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: qdrant
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agent-mcp
+      ports:
+        - protocol: TCP
+          port: 6333
+---
+# 7. MinIO S3 API (9000): only the MCP tier (+ the bucket-init Job).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-minio-from-mcp
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: minio
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agent-mcp
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: minio-init
+      ports:
+        - protocol: TCP
+          port: 9000
+---
+# 8. Postgres (5432): the MCP tier + the DDL-init Job.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-postgres-from-mcp
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: postgres
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agent-mcp
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: postgres-ddl-init
+      ports:
+        - protocol: TCP
+          port: 5432

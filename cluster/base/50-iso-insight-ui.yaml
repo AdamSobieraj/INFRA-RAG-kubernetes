@@ -1,0 +1,67 @@
+# ISO Insight UI — the React frontend, served by nginx.
+#
+# The image (frontend/Dockerfile) is a two-stage build: node:22 builds the
+# static bundle, nginx:stable-alpine serves it. nginx proxies:
+#   * /agent/   -> http://iso-insight-api:8000   (API)
+#   * /health   -> http://iso-insight-api:8000
+# so the browser only ever talks to the UI, and the UI fans out to the API.
+#
+# Base Service is ClusterIP (no external exposure — the prod overlay adds an
+# Ingress in front, the local overlay flips this to LoadBalancer). Probes hit
+# the nginx root, which returns the built index.html (200) when healthy.
+apiVersion: v1
+kind: Service
+metadata:
+  name: iso-insight-ui
+  labels:
+    app.kubernetes.io/name: iso-insight-ui
+spec:
+  selector:
+    app.kubernetes.io/name: iso-insight-ui
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iso-insight-ui
+  labels:
+    app.kubernetes.io/name: iso-insight-ui
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: iso-insight-ui
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: iso-insight-ui
+    spec:
+      containers:
+        - name: ui
+          image: iso-insight-ui:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 80
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /
+              port: 80
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 30m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi

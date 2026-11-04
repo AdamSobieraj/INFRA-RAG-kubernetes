@@ -1,0 +1,86 @@
+# ==============================================================================
+# ISO Insight — Kubernetes deployment layer
+#
+# Golden rule: real secrets and machine-local state never enter source control.
+# Only the `*.example` templates are committed; `make secrets` reads the real
+# `*.secrets.env` files on THIS machine to build the k8s Secrets.
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Secrets — the single most important block
+# ------------------------------------------------------------------------------
+# Real env files (populated locally, NEVER committed).
+cluster/*.secrets.env
+# ...but the templates ARE committed, so anyone can `cp` + fill them in.
+!cluster/*.secrets.env.example
+
+# temp files written by `make secrets` (filtered KEY=VALUE before kubectl sees them)
+.tmp-*.secrets.env
+
+# Generic credential / key-material safety nets, anywhere in the tree.
+# Public CA bundles (.crt/.cer) may be committed deliberately — force-add with
+# `git add -f` if you have one you intend to ship.
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p8
+*.p12
+*.pfx
+*.keystore
+*.jks
+*.gpg
+id_rsa
+id_ed25519
+
+# Kubernetes client state / cluster credentials (never commit a live kubeconfig).
+kubeconfig
+*.kubeconfig
+.kube/
+
+# ------------------------------------------------------------------------------
+# Local notes & machine-specific helpers (not part of the shared deployment layer)
+# ------------------------------------------------------------------------------
+# Teaching/lesson notes and the local LM Studio launcher are personal tooling for
+# this machine, not something the shared repo should carry.
+/LESSON.md
+/claude-lmstudio.bat
+
+# ------------------------------------------------------------------------------
+# Logs & scratch
+# ------------------------------------------------------------------------------
+*.log
+.DS_Store
+
+# ------------------------------------------------------------------------------
+# Python (app code lives in sibling repos, but a script may land here)
+# ------------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# ------------------------------------------------------------------------------
+# Node (the UI is built in its own repo — defensive only)
+# ------------------------------------------------------------------------------
+node_modules/
+
+# ------------------------------------------------------------------------------
+# OS cruft (Windows + macOS)
+# ------------------------------------------------------------------------------
+Thumbs.db
+desktop.ini
+
+# ------------------------------------------------------------------------------
+# Editor / IDE
+# ------------------------------------------------------------------------------
+.idea/
+.vscode/*.code-workspace
+*.swp
+*.swo
+*~

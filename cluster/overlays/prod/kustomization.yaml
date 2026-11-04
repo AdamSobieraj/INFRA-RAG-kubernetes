@@ -1,0 +1,36 @@
+# OVERLAY: prod — a real cluster (k3s / EKS / GKE / …).
+#
+# Differences from base:
+#   1. images are pulled from a registry with PINNED tags (never :latest in
+#      prod — a rebuild must be an explicit, reviewable change). CI pushes these
+#      tags and the version you ship is the one in `newTag` below;
+#   2. autoscaling (hpa.yaml) — scale the worker and the MCP tier on CPU;
+#   3. network segmentation (networkpolicies.yaml) — default-deny + explicit
+#      allows for the call chain;
+#   4. a real entry point (ingress.yaml) — TLS + host-based routing, replacing
+#      the local LoadBalancer.
+#
+# The local overlay's LoadBalancer patch is deliberately NOT here: in prod the
+# UI Service stays ClusterIP and is reached through the Ingress.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+  - hpa.yaml
+  - networkpolicies.yaml
+  - ingress.yaml
+
+images:
+  # Change `newTag` to the version you actually built (or wire it to CI).
+  # imagePullPolicy stays IfNotPresent from base — with pinned tags that means
+  # "pull once per node", which is exactly what you want.
+  - name: iso-insight-ui
+    newName: registry.home.arpa/executeit/iso-insight-ui
+    newTag: "1.0.0"
+  - name: iso-insight-api
+    newName: registry.home.arpa/executeit/iso-insight-api
+    newTag: "1.0.0"
+  - name: iso-insight-mcp
+    newName: registry.home.arpa/executeit/iso-insight-mcp
+    newTag: "1.0.0"

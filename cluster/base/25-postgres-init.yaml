@@ -1,0 +1,73 @@
+# One-shot: apply the RAG metrics DDL to Postgres.
+#
+# Reuses the agent-mcp image on purpose: it already ships
+#   * psycopg2 (the driver), and
+#   * the idempotent DDL at /app/buissnes_agent/init/*.sql
+# so there is NO extra image to build or manage just to run three SQL files.
+#
+#   * an initContainer waits until the Postgres server accepts connections;
+#   * the main container runs each *.sql in sorted (01_, 02_, 03_) order with
+#     autocommit on. The DDL is idempotent (CREATE ... IF NOT EXISTS / ON
+#     CONFLICT), so re-running the Job is always safe.
+#
+# restartPolicy: OnFailure + backoffLimit lets it retry if Postgres is briefly
+# unready; ttlSecondsAfterFinished cleans the Job object after a day.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: postgres-ddl-init
+  labels:
+    app.kubernetes.io/name: postgres-ddl-init
+spec:
+  backoffLimit: 10
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: postgres-ddl-init
+    spec:
+      restartPolicy: OnFailure
+      initContainers:
+        - name: wait-postgres
+          image: postgres:15-alpine
+          command:
+            - sh
+            - -c
+            - until pg_isready -h postgres -U postgres -d rag_metrics -q; do
+                echo "waiting for postgres..."; sleep 2;
+              done
+      containers:
+        - name: apply-ddl
+          image: iso-insight-mcp:latest
+          imagePullPolicy: IfNotPresent
+          env:
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: agent-mcp-secrets
+                  key: POSTGRES_PASSWORD
+          command:
+            - python
+            - -c
+            - |
+              import glob
+              import os
+
+              import psycopg2
+
+              conn = psycopg2.connect(
+                  host="postgres",
+                  port=5432,
+                  user="postgres",
+                  password=os.environ["POSTGRES_PASSWORD"],
+                  dbname="rag_metrics",
+              )
+              conn.autocommit = True
+              for path in sorted(glob.glob("/app/buissnes_agent/init/*.sql")):
+                  with open(path, encoding="utf-8") as fh:
+                      sql = fh.read()
+                  with conn.cursor() as cur:
+                      cur.execute(sql)
+                  print("applied:", path)
+              conn.close()
+              print("DDL complete")

@@ -1,0 +1,37 @@
+# Ingress — the real entry point in prod (replaces the local LoadBalancer).
+#
+# Only ONE rule is needed: "/" -> the UI. The UI's nginx already proxies
+# /agent/ and /health to iso-insight-api:8000, so the API is reached THROUGH
+# the UI and never needs its own ingress rule.
+#
+# TLS: the cert-manager.io/cluster-issuer annotation asks cert-manager to mint
+# a certificate into the iso-insight-tls Secret. Point `host` at your real
+# domain and the issuer at your real ClusterIssuer. (On the local cluster there
+# is no ingress-nginx/cert-manager, so this overlay is prod-only.)
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: iso-insight
+  annotations:
+    # The UI's nginx proxy_read_timeout for /agent/ is 60s — mirror it so the
+    # ingress layer does not cut the request off first.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    cert-manager.io/cluster-issuer: "letsencrypt-prod"
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts:
+        - iso-insight.example.com
+      secretName: iso-insight-tls
+  rules:
+    - host: iso-insight.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: iso-insight-ui
+                port:
+                  number: 80

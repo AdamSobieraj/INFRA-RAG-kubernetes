@@ -1,0 +1,40 @@
+# ISO Insight — BASE (environment-agnostic).
+#
+# Everything here describes ONE logical cluster: namespace, config, the
+# external LLM/Atlassian endpoints, the stateful data tier (Redis, Qdrant,
+# MinIO, Postgres), the MCP/A2A agent tier, and the ISO Insight API/Worker/UI.
+#
+# Real image tags, the UI Service type, HPA, NetworkPolicy and Ingress are the
+# job of the overlays (../overlays/local, ../overlays/prod) — never of base.
+#
+# Secrets (iso-insight-secrets, agent-mcp-secrets) are NOT part of this kustomize
+# build: they are created out-of-band by `make secrets` from cluster/*.secrets.env
+# (which are git-ignored). See the README, section "Sekrety".
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: iso-insight
+
+resources:
+  # Cluster-scoped + namespace guardrails
+  - 00-namespace.yaml
+  # Configuration (non-secret) — the k8s DNS names replace host.docker.internal/localhost
+  - 10-configmap.yaml
+  # Outbound-only indirection to services that live OUTSIDE the cluster (LM Studio, Atlassian MCP)
+  - 20-externalname.yaml
+  # Stateful data tier (StatefulSet + PVC + Service)
+  - 21-redis.yaml
+  - 22-qdrant.yaml
+  - 23-minio.yaml
+  - 24-postgres.yaml
+  # One-shot init Jobs (re-runnable: the DDL / bucket creates are idempotent)
+  - 25-postgres-init.yaml
+  # Agent / MCP tier
+  - 30-agent-mcp.yaml
+  - 31-agent-a2a.yaml
+  # ISO Insight application tier
+  - 40-iso-insight-api.yaml
+  - 41-iso-insight-worker.yaml
+  - 50-iso-insight-ui.yaml
+  # Resilience (harmless on a single node, correct on a real cluster)
+  - 60-pdb.yaml

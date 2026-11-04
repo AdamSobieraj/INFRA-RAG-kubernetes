@@ -1,0 +1,78 @@
+# PodDisruptionBudgets.
+#
+# On a single-node Docker Desktop cluster these are inert (nothing to drain),
+# but on a real cluster they are what keeps a node drain / upgrade from taking
+# the whole app down: "at least N replicas must stay available."
+#
+# Every workload here is 1 or 2 replicas, so minAvailable: 1 is the strongest
+# safe guarantee (the data tier is 1 replica each — minAvailable:1 says "never
+# evict the last one").
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: iso-insight-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: iso-insight-api
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: iso-insight-worker
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: iso-insight-worker
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: agent-mcp
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-mcp
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: redis
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: redis
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: qdrant
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: qdrant
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: minio
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: minio
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: postgres
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: postgres

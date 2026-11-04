@@ -1,0 +1,50 @@
+# Namespace + guardrails.
+#
+# One namespace = one deployable environment. The LimitRange guarantees that
+# every Pod has sensible defaults even if a manifest forgets to set limits,
+# and the ResourceQuota stops a single environment from silently consuming the
+# whole node. On a real multi-tenant cluster you would tune these per team.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: iso-insight
+  labels:
+    app.kubernetes.io/part-of: iso-insight
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: iso-insight-limits
+spec:
+  limits:
+    - type: Container
+      # Applied to any container that sets NEITHER requests nor limits.
+      default:
+        cpu: "1"
+        memory: 1Gi
+      defaultRequest:
+        cpu: 100m
+        memory: 256Mi
+      # Hard ceilings for any single container.
+      max:
+        cpu: "4"
+        memory: 4Gi
+      min:
+        cpu: 10m
+        memory: 32Mi
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: iso-insight-quota
+spec:
+  hard:
+    requests.cpu: "8"
+    requests.memory: 16Gi
+    limits.cpu: "16"
+    limits.memory: 32Gi
+    pods: "60"
+    persistentvolumeclaims: "20"
+    services.loadbalancers: "2"
+    secrets: "30"
+    configmaps: "30"

@@ -1,0 +1,99 @@
+# A2A agent — OPTIONAL autonomous agent (Agent-to-Agent protocol).
+#
+# Same image as the MCP server, different entry point. Exposes three ports:
+#   * 10004  http  — JSON-RPC/REST + the well-known agent card
+#   * 10005  grpc  — A2A gRPC
+#   * 10006  grpc  — A2A compatibility gRPC
+#
+# The agent card is a plain JSON document served at
+# /.well-known/agent-card.json, which makes it a perfect readiness probe.
+#
+# Requires CHAT_BASE_URL + CHAT_MODEL (both in agent-mcp-config) or it exits(1)
+# at startup — a missing config surfaces as a CrashLoop, not a silent no-op.
+#
+# If you do not need the A2A agent, delete this file and its entry in
+# kustomization.yaml — nothing else depends on it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-a2a
+  labels:
+    app.kubernetes.io/name: agent-a2a
+spec:
+  selector:
+    app.kubernetes.io/name: agent-a2a
+  ports:
+    - name: http
+      port: 10004
+      targetPort: 10004
+    - name: grpc
+      port: 10005
+      targetPort: 10005
+    - name: grpc-compat
+      port: 10006
+      targetPort: 10006
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: agent-a2a
+  labels:
+    app.kubernetes.io/name: agent-a2a
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-a2a
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-a2a
+    spec:
+      containers:
+        - name: a2a
+          image: iso-insight-mcp:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -m
+            - buissnes_agent.a2a_agent
+            - --host
+            - 0.0.0.0
+            - --port
+            - "10004"
+            - --grpc-port
+            - "10005"
+            - --compat-grpc-port
+            - "10006"
+          envFrom:
+            - configMapRef:
+                name: agent-mcp-config
+            - secretRef:
+                name: agent-mcp-secrets
+          ports:
+            - name: http
+              containerPort: 10004
+            - name: grpc
+              containerPort: 10005
+            - name: grpc-compat
+              containerPort: 10006
+          readinessProbe:
+            httpGet:
+              path: /.well-known/agent-card.json
+              port: 10004
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: 10004
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi

@@ -1,0 +1,54 @@
+# ISO Insight Celery worker — does the actual RAG query work, asynchronously.
+#
+#  * This is where you scale. Each worker runs prefork `-c 1` (one child
+#    process); adding replicas adds parallelism. The API (40) stays at 1.
+#  * Same image as the API (one build, two entry points).
+#  * NO liveness/readiness probe: Celery has no HTTP health endpoint. Probing
+#    it would require inventing an endpoint or a process check that races with
+#    the broker. The broker connection + the Deployment's restart policy cover
+#    the failure modes that matter. (A real prod setup adds `celery inspect`
+#    or a healthcheck sidecar; not worth it here.)
+#
+# The prod overlay (../overlays/prod/hpa.yaml) turns this into an HPA
+# (min 1, max 5, CPU 70%). Here it is a fixed 2 replicas.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iso-insight-worker
+  labels:
+    app.kubernetes.io/name: iso-insight-worker
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: iso-insight-worker
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: iso-insight-worker
+    spec:
+      containers:
+        - name: worker
+          image: iso-insight-api:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - celery
+            - -A
+            - iso_insight.workers.tasks
+            - worker
+            - --loglevel=info
+            - --pool=prefork
+            - -c
+            - "1"
+          envFrom:
+            - configMapRef:
+                name: iso-insight-config
+            - secretRef:
+                name: iso-insight-secrets
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi

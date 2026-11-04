@@ -1,0 +1,55 @@
+# HorizontalPodAutoscaler for the tiers that are SAFE to scale.
+#
+#   * iso-insight-worker  — the async work; more replicas = more parallel
+#                           queries. (1..5, CPU 70%.)
+#   * agent-mcp           — the RAG tool server; read-heavy. (1..3, CPU 70%.)
+#
+# Deliberately NOT here:
+#   * iso-insight-api   — 1 replica is a correctness requirement (in-process
+#                         MemorySaver checkpointer). See 40-iso-insight-api.
+#   * the data tier      — Redis/Qdrant/MinIO/Postgres scale out differently
+#                         (or not at all at this size).
+#
+# The HPA needs a metrics source (metrics-server). It is built into Docker
+# Desktop and standard on real clusters; without it the HPA has no CPU signal
+# and simply holds at minReplicas.
+#
+# Note: the base Deployment still declares a fixed `replicas`. Once the HPA
+# exists it owns the replica count and overrides that field — this is normal.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: iso-insight-worker
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: iso-insight-worker
+  minReplicas: 1
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: agent-mcp
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: agent-mcp
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70

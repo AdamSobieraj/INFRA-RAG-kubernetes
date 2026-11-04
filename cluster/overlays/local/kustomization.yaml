@@ -1,0 +1,28 @@
+# OVERLAY: local — the Docker Desktop built-in cluster.
+#
+# The ONLY differences from base:
+#   1. the three app images are the ones you built on THIS machine
+#      (`make build` produces :local tags that the shared Docker daemon already
+#      sees — imagePullPolicy IfNotPresent picks them up with no registry);
+#   2. the UI Service is a LoadBalancer, which on Docker Desktop maps to a
+#      localhost:<port> you can open in a browser.
+#
+# Nothing here changes the app's behavior — it is the same base, just pointed
+# at local images and exposed for a human.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - ../../base
+
+images:
+  - name: iso-insight-ui
+    newTag: local
+  - name: iso-insight-api
+    newTag: local
+  - name: iso-insight-mcp
+    newTag: local
+
+patches:
+  - path: local-ui-loadbalancer.yaml
+  - path: local-llm-endpoints.yaml

@@ -1,0 +1,88 @@
+# ISO Insight API — FastAPI entry point the UI talks to.
+#
+#  * ONE replica, deliberately. The LangGraph workflow uses an in-process
+#    MemorySaver checkpointer: conversation state lives in this process's RAM.
+#    Two replicas would split a single conversation across two processes and
+#    lose state. To scale the API you must first externalize the checkpointer
+#    (e.g. a Postgres/Saver store); until then, 1 replica is a correctness
+#    requirement, not an assumption.
+#  * Horizontal scaling for this system lives in the Celery worker, not here.
+#  * The Service MUST be named "iso-insight-api" on port 8000 — the UI's nginx
+#    config (frontend/nginx/default.conf) hardcodes `proxy_pass
+#    http://iso-insight-api:8000`. Rename it and the UI breaks.
+#
+# Probes: liveness = TCP (is uvicorn bound?), readiness = HTTP /health (is it
+# ready to serve?). Splitting them means a slow /health never force-kills the
+# container — only a dead socket does.
+apiVersion: v1
+kind: Service
+metadata:
+  name: iso-insight-api
+  labels:
+    app.kubernetes.io/name: iso-insight-api
+spec:
+  selector:
+    app.kubernetes.io/name: iso-insight-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: iso-insight-api
+  labels:
+    app.kubernetes.io/name: iso-insight-api
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: iso-insight-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: iso-insight-api
+    spec:
+      containers:
+        - name: api
+          image: iso-insight-api:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - uvicorn
+            - iso_insight.api.main:api
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8000"
+            - --workers
+            - "1"
+          envFrom:
+            - configMapRef:
+                name: iso-insight-config
+            - secretRef:
+                name: iso-insight-secrets
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 8000
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi

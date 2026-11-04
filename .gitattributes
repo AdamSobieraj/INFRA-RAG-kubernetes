@@ -1,0 +1,44 @@
+# ==============================================================================
+# ISO Insight — line endings & binary detection
+#
+# The repo always stores TEXT as LF (git normalizes on commit). What a developer
+# sees in the working tree is decided by the rules below + their platform.
+#
+# Two things are PINNED so they are correct no matter a developer's global
+# git config (core.eol / core.autocrlf):
+#   * Makefile / *.mk   -> LF    (CRLF breaks GNU make: "missing separator", and
+#                                  appends \r to recipe commands -> "command not found")
+#   * *.bat / *.cmd / *.ps1 -> CRLF (Windows cmd.exe batch files misbehave with
+#                                  LF-only, especially labels + goto; PowerShell
+#                                  5.1 is happiest with CRLF)
+# ==============================================================================
+
+# Default: treat everything as text and normalize to LF in the repo.
+* text=auto
+
+# --- pinned line endings (override any developer's global core.eol) ----------
+Makefile     text eol=lf
+*.mk         text eol=lf
+# keep the k8s manifests consistent (kubectl/kustomize are fine with either,
+# but LF everywhere is the convention for manifest repos)
+*.yaml       text eol=lf
+*.yml        text eol=lf
+# Windows scripts must come back out CRLF
+*.bat        text eol=crlf
+*.cmd        text eol=crlf
+*.ps1        text eol=crlf
+
+# --- binary files: never diff, never "normalize" -----------------------------
+*.png        binary
+*.jpg        binary
+*.jpeg       binary
+*.gif        binary
+*.ico        binary
+*.pdf        binary
+*.zip        binary
+*.gz         binary
+*.tgz        binary
+*.tar        binary
+*.whl        binary
+*.jar        binary
+*.wasm       binary

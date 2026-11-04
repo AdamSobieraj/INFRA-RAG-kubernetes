@@ -1,0 +1,33 @@
+# LOCAL ONLY — point the LLM endpoints at the raw LAN IPs.
+#
+# base keeps the Kubernetes-DNS indirection (`llm-external:1234`,
+# `llm-mcp-external:1234`) via ExternalName Services — the right seam for
+# production, where the target is a vLLM endpoint or a real hostname. But those
+# ExternalNames target BARE IPs (192.168.50.113 / .127), and CoreDNS cannot
+# resolve an ExternalName whose `externalName` is an IP LITERAL (a CNAME target
+# must be a hostname), so `llm-external` / `llm-mcp-external` fail name
+# resolution in-pod while, say, `atlassian-mcp-external` (hostname target) does
+# not.
+#
+# The local LM Studio boxes are IP-only, so the local overlay bypasses the
+# indirection and hardcodes the IPs in the ConfigMaps the workloads read.
+# Both :1234 ports were verified OPEN from inside the cluster.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: iso-insight-config
+  namespace: iso-insight
+data:
+  # the API/worker's chat LLM (qwen3.8-27b)
+  LLM_BASE_URL: "http://192.168.50.113:1234/v1"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: agent-mcp-config
+  namespace: iso-insight
+data:
+  # the MCP tier's embeddings (nomic-embed-text-v2-moe) + chat LLM (gemma-3-12b)
+  EMBEDDING_BASE_URL: "http://192.168.50.127:1234/v1/embeddings"
+  CHAT_BASE_URL: "http://192.168.50.127:1234/v1"
+  LLM_BASE_URL: "http://192.168.50.127:1234/v1"

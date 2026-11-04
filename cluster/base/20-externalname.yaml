@@ -1,0 +1,57 @@
+# ExternalName Services — outbound-only indirection to services that live
+# OUTSIDE the cluster.
+#
+# Why ExternalName instead of hardcoding an IP in the ConfigMap? Because the
+# app code / env vars then speak Kubernetes DNS ("llm-external:1234"), and the
+# single place where the real host lives is HERE. Move your LM Studio box to a
+# new IP, or switch from LAN LM Studio to vLLM-in-cluster, and you edit ONE line
+# — no image rebuild, no ConfigMap change, no app change. This is the seam that
+# makes the LLM swappable.
+#
+#   * llm-external        -> the backend's chat LLM   (LM Studio, qwen3.8-27b)
+#   * llm-mcp-external    -> the MCP tier's embeddings + chat LLM
+#                            (a SECOND LM Studio box: nomic-embed + gemma-3-12b)
+#   * atlassian-mcp-external -> the Jira/Confluence MCP server on the host
+#
+# NOTE on atlassian-mcp-external: on the local Docker Desktop cluster
+# "host.docker.internal" resolves to the host machine. On a real cluster it does
+# NOT — replace it with the host's reachable LAN IP (or run the Atlassian MCP
+# inside the cluster and delete this Service).
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-external
+  labels:
+    app.kubernetes.io/part-of: iso-insight
+spec:
+  type: ExternalName
+  externalName: "192.168.50.113"
+  ports:
+    - name: http
+      port: 1234
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm-mcp-external
+  labels:
+    app.kubernetes.io/part-of: iso-insight
+spec:
+  type: ExternalName
+  externalName: "192.168.50.127"
+  ports:
+    - name: http
+      port: 1234
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: atlassian-mcp-external
+  labels:
+    app.kubernetes.io/part-of: iso-insight
+spec:
+  type: ExternalName
+  externalName: "host.docker.internal"
+  ports:
+    - name: http
+      port: 9002

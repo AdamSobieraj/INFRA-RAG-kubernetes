@@ -1,0 +1,11 @@
+# Flip the UI Service from ClusterIP to LoadBalancer for the local cluster.
+# On Docker Desktop this allocates a localhost:<port> (see `kubectl get svc -n
+# iso-insight iso-insight-ui`). This is a strategic-merge patch: kustomize
+# merges it onto the Service defined in base, changing only `type`.
+apiVersion: v1
+kind: Service
+metadata:
+  name: iso-insight-ui
+  namespace: iso-insight
+spec:
+  type: LoadBalancer
