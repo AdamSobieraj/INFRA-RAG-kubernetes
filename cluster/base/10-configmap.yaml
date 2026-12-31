@@ -85,8 +85,8 @@ data:
 #   * rag-mcp          (RagMcpServer)   — 30-rag-mcp.yaml
 #   * agent-a2a        (AgentA2A)       — 31-agent-a2a.yaml
 #   * ag-ui-adapter    (AgUiAdapter)    — 32-ag-ui-adapter.yaml
-#   * rag-ingestion    (RagIngestion)   — 34-rag-ingestion.yaml (Job)
-#   * docmd            (doc-to-markdown)— 33-docmd.yaml          (Job)
+#   * rag-ingestion    (RagIngestion)   — jobs/ingestion/… (on-demand Job)
+#   * docmd            (doc-to-markdown)— jobs/docmd/…       (on-demand Job)
 #
 # It is the union of the env vars those services read, expressed against the
 # in-cluster Service DNS names. Each service reads only the keys it knows; the

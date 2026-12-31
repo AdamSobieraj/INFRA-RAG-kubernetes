@@ -42,6 +42,9 @@ spec:
       labels:
         app.kubernetes.io/name: ag-ui-adapter
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: adapter
           image: ag-ui-adapter:latest
@@ -68,6 +71,9 @@ spec:
               port: 10100
             initialDelaySeconds: 30
             periodSeconds: 20
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
           resources:
             requests:
               cpu: 50m

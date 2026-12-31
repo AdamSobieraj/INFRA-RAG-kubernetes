@@ -117,21 +117,29 @@ INFRA-RAG-kubernetes/
     │   ├── 23-minio.yaml                   # StatefulSet + minio-init-buckets Job
     │   ├── 24-postgres.yaml
     │   ├── 25-postgres-init.yaml           # postgres-ddl-init Job (DDL ships in the rag-mcp image)
-    │   ├── 26-gotenberg.yaml               # DISABLED in base — deployed by the docmd Job
     │   ├── 30-rag-mcp.yaml
     │   ├── 31-agent-a2a.yaml
     │   ├── 32-ag-ui-adapter.yaml
-    │   ├── 33-docmd.yaml                   # DISABLED in base — `make job-docmd`
-    │   ├── 34-rag-ingestion.yaml           # DISABLED in base — `make job-ingest`
     │   ├── 40-iso-insight-api.yaml
     │   ├── 41-iso-insight-worker.yaml
     │   ├── 50-iso-insight-ui.yaml
     │   └── 60-pdb.yaml
     ├── jobs/
-    │   ├── local-docmd.yaml                # enables 26+33 with local images
-    │   ├── local-ingestion.yaml            # enables 34 with local images
-    │   ├── prod-docmd.yaml                 # enables 26+33 with pinned registry images
-    │   └── prod-ingestion.yaml             # enables 34 with pinned registry images
+    │   ├── docmd/                          # stage dir (shared): gotenberg + docmd Job
+    │   │   ├── kustomization.yaml
+    │   │   ├── 26-gotenberg.yaml           # office → PDF (stock, pinned image)
+    │   │   └── 33-docmd.yaml               # raw docs → markdown Job
+    │   ├── ingestion/                      # stage dir (shared): rag-ingestion Job
+    │   │   ├── kustomization.yaml
+    │   │   └── 34-rag-ingestion.yaml       # markdown → Qdrant vectors Job
+    │   ├── local-docmd/
+    │   │   └── kustomization.yaml          # wraps docmd/ with the :local image
+    │   ├── local-ingestion/
+    │   │   └── kustomization.yaml          # wraps ingestion/ with the :local image
+    │   ├── prod-docmd/
+    │   │   └── kustomization.yaml          # wraps docmd/ with a pinned registry image
+    │   └── prod-ingestion/
+    │       └── kustomization.yaml          # wraps ingestion/ with a pinned registry image
     └── overlays/
         ├── local/
         │   ├── kustomization.yaml          # re-tags all images to :local
@@ -146,8 +154,11 @@ INFRA-RAG-kubernetes/
 
 The base is the canonical, environment-independent set of manifests. Overlays only
 **transform** the base (image tags, service type, add HPA/Ingress/NetworkPolicy) —
-they never redefine a resource. The `jobs/` kustomizations are a different kind of
-opt-in: they **enable** resources that are `disabled: true` in the base.
+they never redefine a resource. The `jobs/` tree is a different kind of opt-in:
+the shared stage dirs (`docmd/`, `ingestion/`) hold the on-demand ETL
+manifests, and the env wrappers (`local-*` / `prod-*`) add the image tag. You
+apply those on demand (`make job-docmd` / `make job-ingest`) instead of as part
+of the main deploy, so the Jobs only run when you feed them a corpus.
 
 ---
 
@@ -326,7 +337,8 @@ minio `mc`, the web console (minio-console:9001), rclone, the AWS CLI…
 make job-docmd
 ```
 
-This applies `cluster/jobs/local-docmd.yaml` — which deploys **gotenberg**
+This applies `cluster/jobs/local-docmd` (the local wrapper around the shared
+`docmd/` stage dir) — which deploys **gotenberg**
 (office → PDF) and the **docmd** Job together — then **waits** for the Job to
 finish and prints its tail logs. The Job reads every file under
 `docmd-incoming/general/` and writes `test-bucket/general_markdown/<name>.md`.
@@ -337,7 +349,8 @@ finish and prints its tail logs. The Job reads every file under
 make job-ingest
 ```
 
-This applies `cluster/jobs/local-ingestion.yaml`. The Job (profile `dev`) reads
+This applies `cluster/jobs/local-ingestion` (the local wrapper around the
+shared `ingestion/` stage dir). The Job (profile `dev`) reads
 `test-bucket/general_markdown/`, chunks the documents, embeds them with the
 `EMBEDDING_*` endpoint and upserts into the Qdrant collection
 **`iso20022_business`**.
@@ -411,7 +424,8 @@ The `prod` overlay already layers on the parts that distinguish a real deploymen
 - **Image pinning** — base uses `:latest`; the prod overlay re-tags all seven
   images to a pinned registry path (`registry.home.arpa/executeit/...:1.0.0`).
   Always push versioned images before a prod apply; never run `:latest` in
-  production. The ETL Jobs get the same treatment via `cluster/jobs/prod-*.yaml`.
+  production. The ETL Jobs get the same treatment via `cluster/jobs/prod-docmd`
+  and `cluster/jobs/prod-ingestion`.
 - **HorizontalPodAutoscaler** — `iso-insight-worker` 1–5 and `rag-mcp` 1–3 on
   CPU. The API, agent-a2a and ag-ui-adapter are deliberately pinned to 1 replica
   (in-process state), and the data tier is not scaled.
@@ -439,7 +453,7 @@ Before a production rollout, also handle:
 7. **Langfuse (optional)** — tracing is a NoOp while its keys/host are empty.
 8. **GitOps** — track `cluster/` in git and drive deploys with ArgoCD instead of
    manual `kubectl apply` (including the on-demand ETL Jobs via
-   `cluster/jobs/prod-*.yaml`).
+   `cluster/jobs/prod-docmd` / `cluster/jobs/prod-ingestion`).
 9. **Monitoring** — metrics-server (for HPA) is the floor; add Prometheus +
    Grafana. The `rag_metrics` Postgres DB already captures per-query metrics.
 

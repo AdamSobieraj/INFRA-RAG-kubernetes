@@ -27,10 +27,9 @@ images:
     newTag: local
   - name: ag-ui-adapter
     newTag: local
-  - name: rag-ingestion
-    newTag: local
-  - name: doc-to-md
-    newTag: local
+  # The on-demand ETL tier (gotenberg / docmd / rag-ingestion) is NOT part of
+  # this overlay — it is built and retagged by cluster/jobs/local-* (make
+  # job-docmd / job-ingest), so it only runs when you feed it a corpus.
 
 patches:
   - path: local-ui-loadbalancer.yaml

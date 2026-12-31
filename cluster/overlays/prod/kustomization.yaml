@@ -41,10 +41,6 @@ images:
   - name: ag-ui-adapter
     newName: registry.home.arpa/executeit/ag-ui-adapter
     newTag: "1.0.0"
-  - name: rag-ingestion
-    newName: registry.home.arpa/executeit/rag-ingestion
-    newTag: "1.0.0"
-  - name: doc-to-md
-    newName: registry.home.arpa/executeit/doc-to-md
-    newTag: "1.0.0"
-  # gotenberg is a stock image, already pinned at gotenberg/gotenberg:8.15.0
+  # The on-demand ETL tier (gotenberg / docmd / rag-ingestion) is NOT part of
+  # this overlay — cluster/jobs/prod-* retags it (gotenberg stays stock
+  # gotenberg/gotenberg:8.15.0), so it only runs when you feed it a corpus.

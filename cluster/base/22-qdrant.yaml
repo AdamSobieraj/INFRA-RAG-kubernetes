@@ -34,6 +34,9 @@ spec:
       labels:
         app.kubernetes.io/name: qdrant
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: qdrant
           image: qdrant/qdrant:latest
@@ -50,6 +53,8 @@ spec:
               port: 6333
             initialDelaySeconds: 15
             periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
           resources:
             requests:
               cpu: 100m

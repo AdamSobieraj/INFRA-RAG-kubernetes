@@ -31,6 +31,9 @@ spec:
       labels:
         app.kubernetes.io/name: rag-ingestion
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       restartPolicy: Never
       initContainers:
         - name: wait-for-qdrant
@@ -52,6 +55,16 @@ spec:
                           print("timeout waiting for", url); sys.exit(1)
                       time.sleep(2)
             - http://qdrant:6333/readyz
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
         - name: wait-for-minio
           image: rag-ingestion:latest
           command:
@@ -71,6 +84,16 @@ spec:
                           print("timeout waiting for", url); sys.exit(1)
                       time.sleep(2)
             - http://minio:9000/minio/health/live
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
         # The embedding endpoint is external and NOT addressable by k8s name in
         # the local overlay (raw IP, patched ConfigMap), so wait against the
         # SAME EMBEDDING_BASE_URL the pipeline uses — not a service name.
@@ -99,6 +122,16 @@ spec:
                       if time.time() > deadline:
                           print("timeout waiting for", url); sys.exit(1)
                       time.sleep(3)
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
       containers:
         - name: ingestion
           image: rag-ingestion:latest

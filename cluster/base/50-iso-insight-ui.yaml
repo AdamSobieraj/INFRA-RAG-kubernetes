@@ -39,6 +39,9 @@ spec:
       labels:
         app.kubernetes.io/name: iso-insight-ui
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: ui
           image: iso-insight-ui:latest
@@ -58,6 +61,8 @@ spec:
               port: 80
             initialDelaySeconds: 10
             periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
           resources:
             requests:
               cpu: 30m

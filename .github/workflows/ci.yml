@@ -71,13 +71,34 @@ jobs:
         run: gitleaks detect --source . --redact --no-banner --verbose --exit-code 1
 
       - name: Trivy misconfiguration scan (K8s manifests)
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: misconfig
-          scan-ref: cluster
-          exit-code: '1'
-          format: sarif
-          output: trivy-misconfig.sarif
+        run: |
+          set -euo pipefail
+          TRIVY_VERSION=0.70.0
+          ASSET="trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          # Pin trivy and verify it against the checksum published on the release
+          # (trivy_${VERSION}_checksums.txt) — a corrupted or tampered binary must
+          # never run. trivy >= 0.55 renamed `misconfig` to `config`, so we run the
+          # binary directly instead of an action that still calls the old subcommand.
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/${ASSET}" -o "/tmp/${ASSET}"
+          curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_checksums.txt" -o /tmp/checksums.txt
+          # Anchor the line to the exact tarball name (grep -F would also match the
+          # .sigstore.json sibling and make sha256sum --check fail on the missing file).
+          ( cd /tmp \
+            && grep -E "^[0-9a-fA-F]{64}  ${ASSET}$" checksums.txt > sha256sum.txt \
+            && sha256sum --check sha256sum.txt )
+          tar -xzf "/tmp/${ASSET}" -C /tmp trivy
+          sudo install /tmp/trivy /usr/local/bin/trivy
+          trivy version
+          # `trivy config` scans the K8s manifests. The severity gate (MEDIUM+) and
+          # the two stock-image rule exemptions live in trivy.yaml and .trivyignore
+          # at the repo root — passed explicitly so the scan does not depend on CWD.
+          trivy config cluster \
+            --config trivy.yaml \
+            --ignorefile .trivyignore \
+            --format sarif \
+            --output trivy-misconfig.sarif \
+            --exit-code 1 \
+            --timeout 10m
 
       - name: Publish misconfig report
         if: always()

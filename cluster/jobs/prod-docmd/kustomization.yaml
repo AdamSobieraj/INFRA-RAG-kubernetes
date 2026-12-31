@@ -1,17 +1,15 @@
 # On-demand ETL (prod cluster): document-to-markdown.
 #
-# Enables the two disabled-in-base resources that make up this stage —
-# gotenberg (office → PDF) and the docmd Job — pulling the doc-to-md image
-# from the registry with a PINNED tag (never :latest in prod).
-# Apply with `kubectl apply -k` (the prod CI / operator runs this on demand).
+# Wraps the shared stage dir (../docmd: gotenberg + the docmd Job) and pulls
+# the doc-to-md image from the registry with a PINNED tag (never :latest in
+# prod). Apply with `kubectl apply -k` (the prod CI / operator runs on demand).
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 
 namespace: iso-insight
 
 resources:
-  - ../base/26-gotenberg.yaml
-  - ../base/33-docmd.yaml
+  - ../docmd
 
 images:
   # Change newTag to the version you actually built (or wire it to CI).

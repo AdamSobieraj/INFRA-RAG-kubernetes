@@ -1,0 +1,16 @@
+# On-demand ETL (local cluster): chunk + embed into Qdrant.
+#
+# Wraps the shared stage dir (../ingestion: the rag-ingestion Job) and adds
+# the local image tag. Apply with `make job-ingest` (or `kubectl apply -k`),
+# AFTER job-docmd has produced the markdown in the "general_markdown" prefix.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: iso-insight
+
+resources:
+  - ../ingestion
+
+images:
+  - name: rag-ingestion
+    newTag: local

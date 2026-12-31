@@ -1,0 +1,13 @@
+# ETL stage: document-to-markdown (shared between local and prod).
+#
+# The two manifests that make up this stage — gotenberg (office -> PDF) and
+# the docmd Job. What differs per environment (image tag/registry, namespace)
+# is added by ../local-docmd and ../prod-docmd, which reference THIS dir.
+# Keeping the manifests here (rather than duplicated in each env dir) means
+# the docmd spec can only drift in ONE place.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - 26-gotenberg.yaml
+  - 33-docmd.yaml

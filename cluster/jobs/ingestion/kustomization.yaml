@@ -1,0 +1,11 @@
+# ETL stage: chunk + embed into Qdrant (shared between local and prod).
+#
+# The single manifest that makes up this stage — the rag-ingestion Job. What
+# differs per environment (image tag/registry, namespace) is added by
+# ../local-ingestion and ../prod-ingestion, which reference THIS dir. Keeping
+# the manifest here means the ingestion spec can only drift in ONE place.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - 34-rag-ingestion.yaml

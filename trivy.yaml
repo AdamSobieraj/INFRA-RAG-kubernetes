@@ -1,0 +1,14 @@
+# Trivy misconfig gate for this repo.
+#
+# We scan the Kubernetes manifests (cluster/) in CI. LOW-severity findings are
+# not worth blocking the pipeline on (mostly "drop ALL caps", "runAsUser > 10000",
+# "workload in default namespace" — the namespace one is a function of how the
+# cluster is actually deployed, not of this repo). So we gate on MEDIUM+.
+#
+# The two rules that a stock data-tier image genuinely cannot satisfy without
+# breaking are listed in .trivyignore (runAsNonRoot / readOnlyRootFilesystem),
+# not here — see the notes at the top of that file.
+severity:
+  - MEDIUM
+  - HIGH
+  - CRITICAL

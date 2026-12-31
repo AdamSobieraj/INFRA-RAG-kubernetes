@@ -26,6 +26,9 @@ spec:
       labels:
         app.kubernetes.io/name: docmd
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       restartPolicy: Never
       initContainers:
         # gotenberg and minio are created by the same kustomization and may not
@@ -49,6 +52,16 @@ spec:
                           print("timeout waiting for", url); sys.exit(1)
                       time.sleep(2)
             - http://gotenberg:3000/health
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
         - name: wait-for-minio
           image: doc-to-md:latest
           command:
@@ -68,6 +81,16 @@ spec:
                           print("timeout waiting for", url); sys.exit(1)
                       time.sleep(2)
             - http://minio:9000/minio/health/live
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
       containers:
         - name: docmd
           image: doc-to-md:latest

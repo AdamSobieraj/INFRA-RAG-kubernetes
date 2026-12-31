@@ -26,6 +26,9 @@ spec:
       labels:
         app.kubernetes.io/name: postgres-ddl-init
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       restartPolicy: OnFailure
       initContainers:
         - name: wait-postgres
@@ -36,6 +39,16 @@ spec:
             - until pg_isready -h postgres -U postgres -d rag_metrics -q; do
                 echo "waiting for postgres..."; sleep 2;
               done
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi
       containers:
         - name: apply-ddl
           image: rag-mcp-server:latest
@@ -71,3 +84,13 @@ spec:
                   print("applied:", path)
               conn.close()
               print("DDL complete")
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 128Mi

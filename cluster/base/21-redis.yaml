@@ -35,6 +35,9 @@ spec:
       labels:
         app.kubernetes.io/name: redis
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: redis
           image: redis:7-alpine
@@ -54,6 +57,8 @@ spec:
               command: ["sh", "-c", "redis-cli ping | grep -q PONG"]
             initialDelaySeconds: 10
             periodSeconds: 15
+          securityContext:
+            allowPrivilegeEscalation: false
           resources:
             requests:
               cpu: 50m

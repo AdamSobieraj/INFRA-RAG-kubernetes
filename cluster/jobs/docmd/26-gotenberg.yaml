@@ -40,6 +40,9 @@ spec:
       labels:
         app.kubernetes.io/name: gotenberg
     spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: gotenberg
           image: gotenberg/gotenberg:8.15.0
@@ -61,6 +64,8 @@ spec:
               port: 3000
             initialDelaySeconds: 20
             periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
           resources:
             requests:
               cpu: 100m

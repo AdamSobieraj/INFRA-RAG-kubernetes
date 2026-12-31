@@ -9,10 +9,11 @@
 # Real image tags, the UI Service type, HPA, NetworkPolicy and Ingress are the
 # job of the overlays (../overlays/local, ../overlays/prod) — never of base.
 #
-# The ETL tier (gotenberg, docmd Job, rag-ingestion Job) is DISABLED here —
-# it is pulled in on demand by cluster/jobs/*-docmd.yaml and
-# cluster/jobs/*-ingestion.yaml (`make job-docmd` / `make job-ingest`), so it
-# only runs when you feed it a corpus.
+# The ETL tier (gotenberg + the docmd / rag-ingestion Jobs) is NOT in this
+# build — it lives under cluster/jobs/ (the shared stage dirs cluster/jobs/docmd
+# and cluster/jobs/ingestion, wrapped per-env by local-*/prod-*) and is applied
+# on demand with `make job-docmd` / `make job-ingest`, so it only runs when you
+# feed it a corpus. It is deliberately kept out of the main deploy.
 #
 # Secrets (iso-insight-secrets, rag-stack-secrets) are NOT part of this
 # kustomize build: they are created out-of-band by `make secrets` from
@@ -40,14 +41,10 @@ resources:
   - 30-rag-mcp.yaml
   - 31-agent-a2a.yaml
   - 32-ag-ui-adapter.yaml
-  # ETL tier (on-demand) — DISABLED in base, enabled by cluster/jobs/*
-  # kustomizations. gotenberg only ever ships with the docmd Job.
-  - path: 26-gotenberg.yaml
-    disabled: true
-  - path: 33-docmd.yaml
-    disabled: true
-  - path: 34-rag-ingestion.yaml
-    disabled: true
+  # (ETL tier — gotenberg / docmd / rag-ingestion — is intentionally NOT listed
+  #  here: it is on-demand and lives under cluster/jobs/, applied with
+  #  `make job-docmd` / `make job-ingest`; gotenberg only ever ships with the
+  #  docmd Job. See the header.)
   # ISO Insight application tier
   - 40-iso-insight-api.yaml
   - 41-iso-insight-worker.yaml

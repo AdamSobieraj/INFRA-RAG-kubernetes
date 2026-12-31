@@ -1,0 +1,44 @@
+# Trivy misconfig rules we deliberately do not gate CI on.
+#
+# Trivy matches each non-comment line as a regex against a finding's RULE ID,
+# so every ID must sit on its own line with NO trailing text (a comment after
+# the ID would become part of the pattern and stop matching). Explanations go
+# on their own `#` lines above the ID they describe.
+#
+# Each skip below is either a genuine by-design property of this stack, an
+# environmental concern trivy cannot see, or a trivy keyword-heuristic false
+# positive on our non-secret config. Real secrets never live in these manifests
+# — they are created as k8s Secrets by `make secrets` from the gitignored
+# *.secrets.env files (only the *.secrets.env.example templates are committed).
+
+# --- stock data-tier images ---------------------------------------------------
+# nginx-UI serves on :80 as a root master; redis/postgres drop privileges via
+# gosu in their entrypoint; qdrant/minio want to own /data. Forcing these two
+# on them is a regression we cannot validate without a cluster. (The 5 Python
+# service images DO run as non-root.)
+#   KSV-0012 runAsNonRoot
+KSV-0012
+#   KSV-0014 readOnlyRootFilesystem (stock images write to their root FS)
+KSV-0014
+
+# --- by-design / environmental ------------------------------------------------
+#   KSV-0013 image ":latest" — base is the dev baseline; the source-built service
+#     images carry no semver tag yet, and the prod overlay pins them to 1.0.0.
+KSV-0013
+#   KSV-0108 Service ExternalName — the deliberate LLM-swappable seam to
+#     self-hosted LAN endpoints (192.168.50.113/.127, host.docker.internal).
+KSV-0108
+#   KSV-0117 privileged ports — the nginx UI container serves the frontend on the
+#     conventional :80 (all 5 Python services bind >= 10000).
+KSV-0117
+#   KSV-0125 trusted registry — an org-governed allowlist trivy doesn't know:
+#     Docker Hub (stock data-tier) + registry.home.arpa/executeit (prod overlay).
+KSV-0125
+
+# --- trivy keyword false-positives on non-secret ConfigMap keys ---------------
+#   KSV-0109  flagged EMBEDDING_EOS_TOKEN (the literal "<eos>" string) and
+#     COST_*_PER_MTOKEN (cost numbers) on the "TOKEN" substring.
+KSV-0109
+#   KSV-01010 flagged *_PORT / *_TIME / *_EXPIRES (ports, embedding dims, and
+#     Celery timeout durations) as "sensitive content".
+KSV-01010

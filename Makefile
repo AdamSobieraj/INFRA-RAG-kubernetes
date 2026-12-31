@@ -30,9 +30,9 @@ AGUI_IMAGE   := ag-ui-adapter:local
 INGEST_IMAGE := rag-ingestion:local
 DOCMD_IMAGE  := doc-to-md:local
 
-KUSTO     := cluster/overlays/local
-JOBS_DOCMD  := cluster/jobs/local-docmd.yaml
-JOBS_INGEST := cluster/jobs/local-ingestion.yaml
+KUSTO       := cluster/overlays/local
+JOBS_DOCMD  := cluster/jobs/local-docmd
+JOBS_INGEST := cluster/jobs/local-ingestion
 
 .PHONY: help build build-ui build-api build-ragmcp build-a2a build-agui \
         build-ingest build-docmd secrets deploy-local job-docmd job-ingest jobs \
@@ -116,14 +116,14 @@ deploy-local:
 job-docmd:
 	@echo ">> running the docmd Job (raw docs -> markdown)"
 	@kubectl -n $(NS) delete job docmd --ignore-not-found
-	@kubectl apply -f $(JOBS_DOCMD)
+	@kubectl apply -k $(JOBS_DOCMD)
 	@kubectl -n $(NS) wait --for=condition=Complete job/docmd --timeout=7200s
 	@kubectl -n $(NS) logs job/docmd --tail=20
 
 job-ingest:
 	@echo ">> running the rag-ingestion Job (markdown -> Qdrant vectors)"
 	@kubectl -n $(NS) delete job rag-ingestion --ignore-not-found
-	@kubectl apply -f $(JOBS_INGEST)
+	@kubectl apply -k $(JOBS_INGEST)
 	@kubectl -n $(NS) wait --for=condition=Complete job/rag-ingestion --timeout=43200s
 	@kubectl -n $(NS) logs job/rag-ingestion --tail=20
 
@@ -157,9 +157,8 @@ destroy:
 
 destroy-jobs:
 	@echo ">> removing the on-demand ETL tier (gotenberg + the two Jobs)"
-	@kubectl -n $(NS) delete job docmd rag-ingestion --ignore-not-found
-	@kubectl delete -f $(JOBS_DOCMD) --ignore-not-found
-	@kubectl delete -f $(JOBS_INGEST) --ignore-not-found
+	@kubectl delete -k $(JOBS_DOCMD) --ignore-not-found
+	@kubectl delete -k $(JOBS_INGEST) --ignore-not-found
 
 up: build secrets deploy-local
 	@echo ""
