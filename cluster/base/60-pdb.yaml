@@ -30,12 +30,32 @@ spec:
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: agent-mcp
+  name: rag-mcp
 spec:
   minAvailable: 1
   selector:
     matchLabels:
-      app.kubernetes.io/name: agent-mcp
+      app.kubernetes.io/name: rag-mcp
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: agent-a2a
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: agent-a2a
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: ag-ui-adapter
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ag-ui-adapter
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

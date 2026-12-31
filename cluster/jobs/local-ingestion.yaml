@@ -1,0 +1,16 @@
+# On-demand ETL (local cluster): chunk + embed into Qdrant.
+#
+# Enables the disabled-in-base rag-ingestion Job with the locally built image.
+# Apply with `make job-ingest` (or kubectl apply -k), AFTER job-docmd has
+# produced the markdown in the S3_BUCKET "general_markdown" prefix.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: iso-insight
+
+resources:
+  - ../base/34-rag-ingestion.yaml
+
+images:
+  - name: rag-ingestion
+    newTag: local

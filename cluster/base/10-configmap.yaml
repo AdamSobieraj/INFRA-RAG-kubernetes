@@ -1,7 +1,7 @@
 # Non-secret configuration.
 #
 # The only difference from the .env files in the source repos is the NETWORKING:
-#   * host.docker.internal:8011  ->  agent-mcp:9000     (in-cluster Service)
+#   * host.docker.internal:8011  ->  rag-mcp:9000       (in-cluster Service)
 #   * localhost:6380             ->  redis:6379         (in-cluster Service)
 #   * localhost:6333 / 9000 / 5432 -> qdrant / minio / postgres
 #   * 192.168.50.113:1234        ->  llm-external:1234  (ExternalName)
@@ -9,7 +9,7 @@
 #   * host.docker.internal:9002  ->  atlassian-mcp-external:9002 (ExternalName)
 #
 # Everything that is genuinely secret (API keys, tokens, DB passwords) is in the
-# two Secrets created by `make secrets` — see 11-secrets notes in the README.
+# two Secrets created by `make secrets` — see the "Sekrety" section of the README.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -42,21 +42,21 @@ data:
 
   # --- RAG MCP servers (all three talk to the single in-cluster MCP service) ---
   RAG_DEFAULT_MCP_TRANSPORT: "streamable_http"
-  RAG_DEFAULT_MCP_URL: "http://agent-mcp:9000/mcp"
+  RAG_DEFAULT_MCP_URL: "http://rag-mcp:9000/mcp"
   RAG_DEFAULT_MCP_TOOL: "query_knowledge_base"
   RAG_DEFAULT_MCP_TIMEOUT: "30"
   RAG_DEFAULT_MCP_TOP_K: "5"
   RAG_DEFAULT_MCP_COLLECTION: "iso20022_business"
 
   RAG_ISO20022_MCP_TRANSPORT: "streamable_http"
-  RAG_ISO20022_MCP_URL: "http://agent-mcp:9000/mcp"
+  RAG_ISO20022_MCP_URL: "http://rag-mcp:9000/mcp"
   RAG_ISO20022_MCP_TOOL: "query_knowledge_base"
   RAG_ISO20022_MCP_TIMEOUT: "30"
   RAG_ISO20022_MCP_TOP_K: "5"
   RAG_ISO20022_MCP_COLLECTION: "iso20022_business"
 
   RAG_ISO8583_MCP_TRANSPORT: "streamable_http"
-  RAG_ISO8583_MCP_URL: "http://agent-mcp:9000/mcp"
+  RAG_ISO8583_MCP_URL: "http://rag-mcp:9000/mcp"
   RAG_ISO8583_MCP_TOOL: "query_knowledge_base"
   RAG_ISO8583_MCP_TIMEOUT: "30"
   RAG_ISO8583_MCP_TOP_K: "5"
@@ -81,33 +81,52 @@ data:
   # --- start tracing. The keys live in the iso-insight-secrets Secret. ---
   LANGFUSE_HOST: ""
 ---
+# rag-stack-config — the SHARED non-secret config for the five RAG services:
+#   * rag-mcp          (RagMcpServer)   — 30-rag-mcp.yaml
+#   * agent-a2a        (AgentA2A)       — 31-agent-a2a.yaml
+#   * ag-ui-adapter    (AgUiAdapter)    — 32-ag-ui-adapter.yaml
+#   * rag-ingestion    (RagIngestion)   — 34-rag-ingestion.yaml (Job)
+#   * docmd            (doc-to-markdown)— 33-docmd.yaml          (Job)
+#
+# It is the union of the env vars those services read, expressed against the
+# in-cluster Service DNS names. Each service reads only the keys it knows; the
+# extra keys are inert for it. Secrets (API keys, DB password) are in the
+# rag-stack-secrets Secret, injected alongside via envFrom.
+#
+# NOTE: APP_PROFILE is deliberately left unset globally. Each service has its
+# own profiled config (JSON for rag-mcp, YAML for ingestion) and the "default"
+# profile is the right baseline; where a key must differ we set an explicit
+# APP__* override below instead of flipping the whole profile.
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: agent-mcp-config
+  name: rag-stack-config
   labels:
     app.kubernetes.io/part-of: iso-insight
 data:
-  # --- data source: documents live in S3/MinIO, vectors in Qdrant ---
-  # NOTE: APP_PROFILE is left unset on purpose -> the app loads config/default.yaml
-  # (profile "default"), EXACTLY like the reference docker-compose does. The query
-  # path (query_knowledge_base) reads from Qdrant, which is already populated, so
-  # data_source.type (local vs s3) only matters for the one-off ingestion runs, not
-  # for the running server.
-  DATA_SOURCE: "s3"
+  # --- S3 / MinIO: documents live here (docmd writes markdown; rag-mcp reads) ---
   S3_ENDPOINT: "http://minio:9000"
   S3_REGION: "us-east-1"
+  # The "working" bucket: docmd writes its markdown here, rag-ingestion reads it
+  # from here, and rag-mcp serves it to the document tools.
   S3_BUCKET: "test-bucket"
+  # Raw source documents are dropped here by an operator, then docmd converts
+  # them and writes the markdown to S3_BUCKET.
+  DOCMD_INPUT_BUCKET: "docmd-incoming"
+  DOCMD_PREFIX: "general/"
   # CA bundle for TLS-verified HTTPS calls (S3/LLM). Harmless over plain HTTP;
   # this path exists in the Debian-based python image.
   AWS_CA_BUNDLE: "/etc/ssl/certs/ca-certificates.crt"
+
+  # --- Qdrant (vectors) ---
   QDRANT_API: "http://qdrant:6333"
 
-  # --- embeddings + chat (LM Studio on the LAN, via ExternalName) ---
-  # "local" = self-hosted OpenAI-compatible endpoint (LM Studio), not a cloud key.
+  # --- Embeddings (LM Studio on the LAN, via ExternalName) ---
+  # "local" = self-hosted OpenAI-compatible endpoint, not a cloud key.
   EMBEDDING_PROVIDER: "local"
   EMBEDDING_BASE_URL: "http://llm-mcp-external:1234/v1/embeddings"
   EMBEDDING_MODEL: "nomic-embed-text-v2-moe"
+  # 768 matches the existing Qdrant collection's dense vector size.
   EMBEDDING_DIM: "768"
   EMBEDDING_TIMEOUT: "600"
   EMBEDDING_MAX_RETRIES: "3"
@@ -116,19 +135,16 @@ data:
   EMBEDDING_APPEND_EOS: "false"
   EMBEDDING_EOS_TOKEN: "<eos>"
 
+  # --- Chat LLM (A2A agent reasoning + docmd PDF extraction) ---
   CHAT_PROVIDER: "local"
   CHAT_BASE_URL: "http://llm-mcp-external:1234/v1"
   CHAT_MODEL: "gemma-3-12b"
-  # Section 12 of the .env ("CZAT / AGENT") mirrors chat with an LLM_ prefix;
-  # the A2A agent and a few helpers read these.
+  # The docmd PDF pipeline reads LLM_*; the A2A agent and helpers read LLM_* too.
   LLM_BASE_URL: "http://llm-mcp-external:1234/v1"
   LLM_MODEL: "gemma-3-12b"
 
-  # --- MCP wiring (in-cluster self-reference + external Atlassian) ---
-  INTERNAL_MCP_URL: "http://agent-mcp:9000/mcp"
-  ATLASSIAN_MCP_URL: "http://atlassian-mcp-external:9002/mcp/"
-
   # --- RAG metrics database (in-cluster Postgres) ---
+  # METRICS_STORAGE_TYPE is read by agent-a2a and rag-ingestion (file|postgres).
   METRICS_STORAGE_TYPE: "postgres"
   METRICS_DB_HOST: "postgres"
   METRICS_DB_PORT: "5432"
@@ -136,39 +152,45 @@ data:
   METRICS_DB_USER: "postgres"
   METRICS_DB_POOL_MIN: "1"
   METRICS_DB_POOL_MAX: "10"
-
-  # --- Qdrant collections ---
-  ISO20022_BUSINESS_COLLECTION_NAME: "iso20022_business"
-  ISO20022_TECHNICAL_COLLECTION_NAME: "iso20022_technical"
-  ISO20022_MESSAGE_SCHEMAS_COLLECTION_NAME: "iso20022_message_schemas"
-  SYSTEM_DOCUMENTATION_COLLECTION_NAME: "system_docs"
-  VECTOR_AMOUNT_RAG: "50"
-
-  # --- manual metrics (S3) + cost model ---
-  MANUAL_METRICS_SOURCE: "s3"
-  MANUAL_METRICS_S3_BUCKET: "mojsuperbucket"
-  MANUAL_METRICS_S3_PREFIX: "general_markdown"
-  COST_INPUT_PER_MTOKEN: "0.2"
-  COST_OUTPUT_PER_MTOKEN: "0.3"
-  # Used only when METRICS_STORAGE_TYPE=file; we run postgres, so this is inert.
-  # Kept to mirror the local .env.
+  # Used only when METRICS_STORAGE_TYPE=file; inert while we run postgres.
   RAG_METRICS_FILE: "rag_metrics.jsonl"
 
-  # --- Confluence direct API (used by the MCP's confluence tool) ---
-  # Placeholder host; the username + API token live in agent-mcp-secrets. If you
-  # do not use direct Confluence (you reach it through the Atlassian MCP above),
-  # leave the token empty and this tool is simply unavailable.
-  CONFLUENCE_URL: "https://twoja-firma.atlassian.net"
-  CONFLUENCE_MAX_CHARS: "2000"
+  # --- rag-mcp profiled-config overrides (APP__SECTION__KEY) ---
+  # Pin the query path to the same collection + markdown prefix the ETL writes,
+  # and use Postgres for metrics (default.json says "file").
+  APP__VECTOR_DB__COLLECTION_NAME: "iso20022_business"
+  APP__S3__INPUT_PATH: "general_markdown"
+  APP__METRICS__STORAGE: "postgres"
 
-  # --- Langfuse tracing: the langfuse SDK reads its keys from the
-  # --- agent-mcp-secrets Secret automatically. With EMPTY keys it is a no-op.
-  # --- Set LANGFUSE_BASE_URL (and fill the keys) only if you deploy Langfuse.
-  LANGFUSE_BASE_URL: ""
-
-  # --- A2A agent public host (advertised in the agent card; optional tier) ---
-  A2A_AGENT_HOST: "localhost"
-  # Default HTTP headers the A2A agent adds to its MCP calls (must be a JSON
-  # object). This no-op placeholder is straight from the local .env; put real
-  # auth headers here (or move them to a Secret) if your MCP servers require it.
+  # --- MCP wiring (in-cluster self-reference + external Atlassian) ---
+  INTERNAL_MCP_URL: "http://rag-mcp:9000/mcp"
+  ATLASSIAN_MCP_URL: "http://atlassian-mcp-external:9002/mcp/"
+  # Default headers the A2A agent adds to its MCP calls (must be a JSON object).
+  # This no-op placeholder is straight from the local .env; put real auth
+  # headers here (or move them to the Secret) if your MCP servers require it.
   DEFAULT_HEADERS: '{"None": "None"}'
+
+  # --- A2A agent (bind + advertised public URL) ---
+  A2A_HTTP_PORT: "10000"
+  A2A_GRPC_PORT: "10001"
+  A2A_COMPAT_GRPC_PORT: "10002"
+  # Advertised in the agent card; in-cluster name by default, override in prod.
+  A2A_URL: "http://agent-a2a:10000"
+
+  # --- AgUiAdapter (bind + the A2A agent it fronts) ---
+  ADAPTER_HOST: "0.0.0.0"
+  ADAPTER_PORT: "10100"
+  # /readyz returns 503 when the A2A target is unset; point it at agent-a2a.
+  A2A_AGENT_URL: "http://agent-a2a:10000"
+  LOG_JSON: "true"
+
+  # --- docmd: office conversion via Gotenberg (PDF uses the LLM above) ---
+  GOTENBERG_BASE_URL: "http://gotenberg:3000"
+  GOTENBERG_TIMEOUT: "120"
+
+  # --- Cost model (USD per 1M tokens, used to price RAG calls) ---
+  COST_INPUT_PER_MTOKEN: "0.2"
+  COST_OUTPUT_PER_MTOKEN: "0.3"
+
+  # --- Langfuse: EMPTY base URL = NoOp. Fill it + the keys to start tracing. ---
+  LANGFUSE_BASE_URL: ""

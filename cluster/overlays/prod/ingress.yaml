@@ -1,8 +1,13 @@
 # Ingress — the real entry point in prod (replaces the local LoadBalancer).
 #
-# Only ONE rule is needed: "/" -> the UI. The UI's nginx already proxies
-# /agent/ and /health to iso-insight-api:8000, so the API is reached THROUGH
-# the UI and never needs its own ingress rule.
+# Two entry points:
+#   * "/" on the main host        -> the UI (scenario A). The UI's nginx
+#     already proxies /agent/ and /health to iso-insight-api:8000, so the API
+#     is reached THROUGH the UI and never needs its own ingress rule.
+#   * the agents.* host           -> the ag-ui-adapter (scenario B): external
+#     A2A clients talk to the adapter, which forwards to agent-a2a. It is its
+#     OWN host (not a path) because the adapter serves the A2A protocol at
+#     "/", which a path prefix would break.
 #
 # TLS: the cert-manager.io/cluster-issuer annotation asks cert-manager to mint
 # a certificate into the iso-insight-tls Secret. Point `host` at your real
@@ -23,6 +28,7 @@ spec:
   tls:
     - hosts:
         - iso-insight.example.com
+        - agents.iso-insight.example.com
       secretName: iso-insight-tls
   rules:
     - host: iso-insight.example.com
@@ -35,3 +41,15 @@ spec:
                 name: iso-insight-ui
                 port:
                   number: 80
+    # Scenario B: external A2A clients -> ag-ui-adapter -> agent-a2a.
+    # A2A streaming (SSE) runs long — mirror the UI's generous read timeout.
+    - host: agents.iso-insight.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: ag-ui-adapter
+                port:
+                  number: 10100

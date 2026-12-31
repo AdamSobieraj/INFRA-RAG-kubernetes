@@ -1,0 +1,12 @@
+# This repo deploys images pulled from GHCR (no images are built here)
+# and has no dependency manifest, so only the GitHub Actions ecosystem
+# is updatable here.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/.github/workflows"
+    schedule:
+      interval: "weekly"
+    labels:
+      - "dependencies"
+      - "github-actions"

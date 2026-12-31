@@ -1,0 +1,109 @@
+# docmd — the document-to-markdown ETL Job (raw office/PDF docs → markdown).
+#
+# One-shot: reads raw documents from the "incoming" bucket (DOCMD_INPUT_BUCKET,
+# prefix DOCMD_PREFIX) and writes <prefix>_markdown/*.md into S3_BUCKET, which
+# RagIngestion then reads. Office files go through gotenberg (docx/xlsx/pptx →
+# PDF); PDF goes straight to the LLM converter.
+#
+# Disabled in base (see kustomization.yaml) — run it on demand via
+# `make job-docmd`, which applies cluster/jobs/*-docmd.yaml. That kustomization
+# ALSO pulls in 26-gotenberg.yaml, so gotenberg is only deployed alongside it.
+#
+# Bucket names/prefix come from rag-stack-config (envFrom), expanded by a thin
+# sh -c wrapper — k8s does not do $VAR substitution in exec-form commands.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: docmd
+  labels:
+    app.kubernetes.io/name: docmd
+spec:
+  ttlSecondsAfterFinished: 3600
+  backoffLimit: 2
+  activeDeadlineSeconds: 21600 # 6h per attempt: large corpora + slow LLM conversion
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: docmd
+    spec:
+      restartPolicy: Never
+      initContainers:
+        # gotenberg and minio are created by the same kustomization and may not
+        # be ready yet when the Job pod starts — wait for them explicitly.
+        - name: wait-for-gotenberg
+          image: doc-to-md:latest
+          command:
+            - python
+            - -c
+            - |
+              import sys, time, urllib.request, urllib.error
+              url, deadline = sys.argv[1], time.time() + 300
+              while True:
+                  try:
+                      urllib.request.urlopen(url, timeout=5)
+                      break
+                  except urllib.error.HTTPError:
+                      break  # any HTTP answer means the server is up
+                  except Exception:
+                      if time.time() > deadline:
+                          print("timeout waiting for", url); sys.exit(1)
+                      time.sleep(2)
+            - http://gotenberg:3000/health
+        - name: wait-for-minio
+          image: doc-to-md:latest
+          command:
+            - python
+            - -c
+            - |
+              import sys, time, urllib.request, urllib.error
+              url, deadline = sys.argv[1], time.time() + 300
+              while True:
+                  try:
+                      urllib.request.urlopen(url, timeout=5)
+                      break
+                  except urllib.error.HTTPError:
+                      break
+                  except Exception:
+                      if time.time() > deadline:
+                          print("timeout waiting for", url); sys.exit(1)
+                      time.sleep(2)
+            - http://minio:9000/minio/health/live
+      containers:
+        - name: docmd
+          image: doc-to-md:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - >-
+              exec docmd --source-type s3 --dest-type s3
+              --config-dir /app/config --profile default
+              --bucket "$DOCMD_INPUT_BUCKET" --prefix "$DOCMD_PREFIX"
+              --out-bucket "$S3_BUCKET" --max-file-size-mb 100 --strict
+          envFrom:
+            - configMapRef:
+                name: rag-stack-config
+            - secretRef:
+                name: rag-stack-secrets
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000 # USER app in the image
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: cache
+              mountPath: /home/app/.cache # uv + tiktoken caches (writable in the image)
+            - name: tmp
+              mountPath: /tmp
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+      volumes:
+        - name: cache
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

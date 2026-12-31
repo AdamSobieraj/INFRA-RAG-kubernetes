@@ -1,18 +1,22 @@
-# A2A agent — OPTIONAL autonomous agent (Agent-to-Agent protocol).
+# agent-a2a — OPTIONAL autonomous agent (Agent-to-Agent protocol).
 #
-# Same image as the MCP server, different entry point. Exposes three ports:
-#   * 10004  http  — JSON-RPC/REST + the well-known agent card
-#   * 10005  grpc  — A2A gRPC
-#   * 10006  grpc  — A2A compatibility gRPC
+# STANDALONE service (its own image, built from ../PYTHON-AgentA2A). Exposes
+# three ports:
+#   * 10000  http  — JSON-RPC/REST + the well-known agent card
+#   * 10001  grpc  — A2A 1.0 gRPC
+#   * 10002  grpc  — A2A 0.3 compatibility gRPC
 #
-# The agent card is a plain JSON document served at
-# /.well-known/agent-card.json, which makes it a perfect readiness probe.
+# It serves plain HTTP health routes, so we use them for the probes:
+#   * /healthz — liveness (process is up)
+#   * /readyz  — readiness (metrics backend reachable)
 #
-# Requires CHAT_BASE_URL + CHAT_MODEL (both in agent-mcp-config) or it exits(1)
-# at startup — a missing config surfaces as a CrashLoop, not a silent no-op.
+# It REQUIRES CHAT_BASE_URL + CHAT_MODEL (both in rag-stack-config) or it
+# exits(2) at startup — a missing config surfaces as a CrashLoop, not a silent
+# no-op. It talks to rag-mcp (INTERNAL_MCP_URL) and the external Atlassian MCP.
 #
 # If you do not need the A2A agent, delete this file and its entry in
-# kustomization.yaml — nothing else depends on it.
+# kustomization.yaml — nothing else depends on it (ag-ui-adapter will then
+# 503 on /readyz until you point A2A_AGENT_URL somewhere).
 apiVersion: v1
 kind: Service
 metadata:
@@ -24,14 +28,14 @@ spec:
     app.kubernetes.io/name: agent-a2a
   ports:
     - name: http
-      port: 10004
-      targetPort: 10004
+      port: 10000
+      targetPort: 10000
     - name: grpc
-      port: 10005
-      targetPort: 10005
+      port: 10001
+      targetPort: 10001
     - name: grpc-compat
-      port: 10006
-      targetPort: 10006
+      port: 10002
+      targetPort: 10002
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -40,6 +44,8 @@ metadata:
   labels:
     app.kubernetes.io/name: agent-a2a
 spec:
+  # 1 replica is a correctness requirement: the A2A agent keeps in-memory
+  # rate-limit state + LangGraph checkpoints, so it is not safe to scale out.
   replicas: 1
   strategy:
     type: Recreate
@@ -53,41 +59,34 @@ spec:
     spec:
       containers:
         - name: a2a
-          image: iso-insight-mcp:latest
+          image: agent-a2a:latest
           imagePullPolicy: IfNotPresent
           command:
             - python
             - -m
-            - buissnes_agent.a2a_agent
-            - --host
-            - 0.0.0.0
-            - --port
-            - "10004"
-            - --grpc-port
-            - "10005"
-            - --compat-grpc-port
-            - "10006"
+            - agent_a2a
           envFrom:
             - configMapRef:
-                name: agent-mcp-config
+                name: rag-stack-config
             - secretRef:
-                name: agent-mcp-secrets
+                name: rag-stack-secrets
           ports:
             - name: http
-              containerPort: 10004
+              containerPort: 10000
             - name: grpc
-              containerPort: 10005
+              containerPort: 10001
             - name: grpc-compat
-              containerPort: 10006
+              containerPort: 10002
           readinessProbe:
             httpGet:
-              path: /.well-known/agent-card.json
-              port: 10004
+              path: /readyz
+              port: 10000
             initialDelaySeconds: 10
             periodSeconds: 10
           livenessProbe:
-            tcpSocket:
-              port: 10004
+            httpGet:
+              path: /healthz
+              port: 10000
             initialDelaySeconds: 30
             periodSeconds: 20
           resources:

@@ -12,6 +12,13 @@
 # The local LM Studio boxes are IP-only, so the local overlay bypasses the
 # indirection and hardcodes the IPs in the ConfigMaps the workloads read.
 # Both :1234 ports were verified OPEN from inside the cluster.
+#
+# These land in the two ConfigMaps the stack reads:
+#   * iso-insight-config  — the ISO Insight API/Worker chat LLM (qwen3.8-27b)
+#   * rag-stack-config    — the RAG stack embeddings + chat (nomic / gemma)
+#
+# NOTE: EMBEDDING_BASE_URL / CHAT_BASE_URL are read by agent-a2a, ag-ui-adapter
+# and rag-mcp from rag-stack-config, so they all get the LAN IP here.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -24,10 +31,10 @@ data:
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: agent-mcp-config
+  name: rag-stack-config
   namespace: iso-insight
 data:
-  # the MCP tier's embeddings (nomic-embed-text-v2-moe) + chat LLM (gemma-3-12b)
+  # the RAG stack's embeddings (nomic-embed-text-v2-moe) + chat LLM (gemma-3-12b)
   EMBEDDING_BASE_URL: "http://192.168.50.127:1234/v1/embeddings"
   CHAT_BASE_URL: "http://192.168.50.127:1234/v1"
   LLM_BASE_URL: "http://192.168.50.127:1234/v1"

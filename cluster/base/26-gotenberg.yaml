@@ -1,0 +1,70 @@
+# gotenberg — headless office → PDF conversion (LibreOffice + Chrome), used by
+# the docmd ETL Job for .docx/.xlsx/.pptx. PDF goes straight to the LLM, so
+# gotenberg is only needed when the input corpus contains office files.
+#
+# It is a plain long-running container (no app config of our own). Exposed on
+# port 3000; docmd reaches it at "gotenberg:3000" (GOTENBERG_BASE_URL).
+#
+# Disabled in base (see kustomization.yaml) — it is pulled in by the docmd Job
+# kustomizations (cluster/jobs/*-docmd.yaml), so it only runs when you run the
+# document-to-markdown ETL.
+apiVersion: v1
+kind: Service
+metadata:
+  name: gotenberg
+  labels:
+    app.kubernetes.io/name: gotenberg
+spec:
+  selector:
+    app.kubernetes.io/name: gotenberg
+  ports:
+    - name: http
+      port: 3000
+      targetPort: 3000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gotenberg
+  labels:
+    app.kubernetes.io/name: gotenberg
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: gotenberg
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: gotenberg
+    spec:
+      containers:
+        - name: gotenberg
+          image: gotenberg/gotenberg:8.15.0
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--api-timeout=120s"
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 3000
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 1Gi

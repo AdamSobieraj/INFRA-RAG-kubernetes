@@ -2,13 +2,17 @@
 #
 #   * iso-insight-worker  — the async work; more replicas = more parallel
 #                           queries. (1..5, CPU 70%.)
-#   * agent-mcp           — the RAG tool server; read-heavy. (1..3, CPU 70%.)
+#   * rag-mcp             — the RAG MCP server; read-heavy. (1..3, CPU 70%.)
 #
 # Deliberately NOT here:
 #   * iso-insight-api   — 1 replica is a correctness requirement (in-process
 #                         MemorySaver checkpointer). See 40-iso-insight-api.
+#   * agent-a2a         — 1 replica is a correctness requirement (in-memory
+#                         rate limiter + checkpoints). See 31-agent-a2a.
+#   * ag-ui-adapter     — 1 replica: in-memory session store. See 32-ag-ui-adapter.
 #   * the data tier      — Redis/Qdrant/MinIO/Postgres scale out differently
 #                         (or not at all at this size).
+#   * the ETL Jobs       — Jobs have no replica count to scale.
 #
 # The HPA needs a metrics source (metrics-server). It is built into Docker
 # Desktop and standard on real clusters; without it the HPA has no CPU signal
@@ -38,12 +42,12 @@ spec:
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: agent-mcp
+  name: rag-mcp
 spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: agent-mcp
+    name: rag-mcp
   minReplicas: 1
   maxReplicas: 3
   metrics:

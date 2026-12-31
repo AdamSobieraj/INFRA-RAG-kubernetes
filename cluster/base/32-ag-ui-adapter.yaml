@@ -1,0 +1,77 @@
+# ag-ui-adapter — AG-UI ↔ A2A bridge (scenario B front door).
+#
+# STANDALONE service (its own image, built from ../PYTHON-AgUiAdapter). It has
+# NO secrets of its own — it only needs to know where the A2A agent is
+# (A2A_AGENT_URL, in rag-stack-config). It serves one HTTP port (10100):
+#   * POST /     — AG-UI event stream (SSE / NDJSON)
+#   * GET  /     — info
+#   * GET  /healthz — liveness
+#   * GET  /readyz  — readiness (503 until A2A_AGENT_URL is reachable)
+#
+# It keeps an in-memory session store, so 1 replica is a correctness
+# requirement (do not scale out).
+apiVersion: v1
+kind: Service
+metadata:
+  name: ag-ui-adapter
+  labels:
+    app.kubernetes.io/name: ag-ui-adapter
+spec:
+  selector:
+    app.kubernetes.io/name: ag-ui-adapter
+  ports:
+    - name: http
+      port: 10100
+      targetPort: 10100
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ag-ui-adapter
+  labels:
+    app.kubernetes.io/name: ag-ui-adapter
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: ag-ui-adapter
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: ag-ui-adapter
+    spec:
+      containers:
+        - name: adapter
+          image: ag-ui-adapter:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -m
+            - ag_ui_adapter
+          envFrom:
+            - configMapRef:
+                name: rag-stack-config
+          ports:
+            - name: http
+              containerPort: 10100
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 10100
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 10100
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 250m
+              memory: 512Mi

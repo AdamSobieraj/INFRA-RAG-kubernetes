@@ -6,8 +6,16 @@
 # Weave Net). That is why they live in the prod overlay, not base.
 #
 # Model: default-deny all INGRESS, then allow exactly the call chain:
-#   ingress-nginx -> UI:80 -> API:8000 -> agent-mcp:9000 -> {qdrant, minio, postgres}
-#   API/worker -> redis:6379
+#   Scenario A:  ingress-nginx -> UI:80 -> API:8000 -> rag-mcp:9000
+#                rag-mcp -> {qdrant:6333, minio:9000, postgres:5432}
+#                API/worker -> redis:6379
+#   Scenario B:  ingress-nginx -> ag-ui-adapter:10100 -> agent-a2a:10000
+#                agent-a2a -> rag-mcp:9000 -> ... (same RAG stack)
+#   ETL (Jobs, on demand):
+#                docmd         -> {gotenberg:3000, minio:9000}
+#                rag-ingestion -> {minio:9000, qdrant:6333, postgres:5432}
+#                minio-init    -> minio:9000        postgres-ddl-init -> postgres:5432
+#
 # Egress is left open (the app reaches external LLMs on the LAN); tighten with
 # an egress policy if you want to lock that down too.
 #
@@ -65,15 +73,15 @@ spec:
         - protocol: TCP
           port: 8000
 ---
-# 4. agent-mcp: only the API may call the RAG tool.
+# 4. rag-mcp: the ISO Insight API and agent-a2a may call the RAG tool.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-mcp-from-api
+  name: allow-rag-mcp-from-consumers
 spec:
   podSelector:
     matchLabels:
-      app.kubernetes.io/name: agent-mcp
+      app.kubernetes.io/name: rag-mcp
   policyTypes:
     - Ingress
   ingress:
@@ -81,6 +89,9 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: iso-insight-api
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agent-a2a
       ports:
         - protocol: TCP
           port: 9000
@@ -108,11 +119,11 @@ spec:
         - protocol: TCP
           port: 6379
 ---
-# 6. Qdrant: only the MCP tier.
+# 6. Qdrant: the RAG tier (vectors) and the ingestion Job (upsert).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-qdrant-from-mcp
+  name: allow-qdrant-from-rag
 spec:
   podSelector:
     matchLabels:
@@ -123,16 +134,20 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: agent-mcp
+              app.kubernetes.io/name: rag-mcp
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rag-ingestion
       ports:
         - protocol: TCP
           port: 6333
 ---
-# 7. MinIO S3 API (9000): only the MCP tier (+ the bucket-init Job).
+# 7. MinIO S3 API (9000): the RAG tier (markdown docs), both ETL Jobs and the
+#    bucket-init Job.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-minio-from-mcp
+  name: allow-minio-from-rag
 spec:
   podSelector:
     matchLabels:
@@ -143,7 +158,13 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: agent-mcp
+              app.kubernetes.io/name: rag-mcp
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: docmd
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rag-ingestion
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: minio-init
@@ -151,11 +172,11 @@ spec:
         - protocol: TCP
           port: 9000
 ---
-# 8. Postgres (5432): the MCP tier + the DDL-init Job.
+# 8. Postgres (5432): the RAG tier + agent-a2a (metrics) and the init/ETL Jobs.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: allow-postgres-from-mcp
+  name: allow-postgres-from-rag
 spec:
   podSelector:
     matchLabels:
@@ -166,10 +187,82 @@ spec:
     - from:
         - podSelector:
             matchLabels:
-              app.kubernetes.io/name: agent-mcp
+              app.kubernetes.io/name: rag-mcp
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: agent-a2a
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: rag-ingestion
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: postgres-ddl-init
       ports:
         - protocol: TCP
           port: 5432
+---
+# 9. gotenberg: only the docmd Job may convert office documents.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-gotenberg-from-docmd
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: gotenberg
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: docmd
+      ports:
+        - protocol: TCP
+          port: 3000
+---
+# 10. agent-a2a: only the ag-ui-adapter may call the A2A agent. HTTP (10000)
+#     is the default transport; 10001/10002 cover the gRPC / compat-gRPC
+#     transports in case A2A_*_TRANSPORT is switched.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-agent-a2a-from-adapter
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: agent-a2a
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ag-ui-adapter
+      ports:
+        - protocol: TCP
+          port: 10000
+        - protocol: TCP
+          port: 10001
+        - protocol: TCP
+          port: 10002
+---
+# 11. ag-ui-adapter: from the Ingress controller only (scenario B entry).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-ag-ui-from-ingress
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: ag-ui-adapter
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: ingress-nginx
+      ports:
+        - protocol: TCP
+          port: 10100

@@ -31,6 +31,20 @@ images:
   - name: iso-insight-api
     newName: registry.home.arpa/executeit/iso-insight-api
     newTag: "1.0.0"
-  - name: iso-insight-mcp
-    newName: registry.home.arpa/executeit/iso-insight-mcp
+  # the 5-service RAG stack
+  - name: rag-mcp-server
+    newName: registry.home.arpa/executeit/rag-mcp-server
     newTag: "1.0.0"
+  - name: agent-a2a
+    newName: registry.home.arpa/executeit/agent-a2a
+    newTag: "1.0.0"
+  - name: ag-ui-adapter
+    newName: registry.home.arpa/executeit/ag-ui-adapter
+    newTag: "1.0.0"
+  - name: rag-ingestion
+    newName: registry.home.arpa/executeit/rag-ingestion
+    newTag: "1.0.0"
+  - name: doc-to-md
+    newName: registry.home.arpa/executeit/doc-to-md
+    newTag: "1.0.0"
+  # gotenberg is a stock image, already pinned at gotenberg/gotenberg:8.15.0

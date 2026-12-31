@@ -1,0 +1,19 @@
+# On-demand ETL (prod cluster): chunk + embed into Qdrant.
+#
+# Enables the disabled-in-base rag-ingestion Job pulling from the registry
+# with a PINNED tag (never :latest in prod).
+# Apply with `kubectl apply -k` AFTER the docmd stage has produced the
+# markdown in the S3_BUCKET "general_markdown" prefix.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: iso-insight
+
+resources:
+  - ../base/34-rag-ingestion.yaml
+
+images:
+  # Change newTag to the version you actually built (or wire it to CI).
+  - name: rag-ingestion
+    newName: registry.home.arpa/executeit/rag-ingestion
+    newTag: "1.0.0"

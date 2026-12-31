@@ -1,7 +1,7 @@
 # OVERLAY: local — the Docker Desktop built-in cluster.
 #
 # The ONLY differences from base:
-#   1. the three app images are the ones you built on THIS machine
+#   1. the app images are the ones you built on THIS machine
 #      (`make build` produces :local tags that the shared Docker daemon already
 #      sees — imagePullPolicy IfNotPresent picks them up with no registry);
 #   2. the UI Service is a LoadBalancer, which on Docker Desktop maps to a
@@ -20,7 +20,16 @@ images:
     newTag: local
   - name: iso-insight-api
     newTag: local
-  - name: iso-insight-mcp
+  # the 5-service RAG stack (built by `make build` from the sibling projects)
+  - name: rag-mcp-server
+    newTag: local
+  - name: agent-a2a
+    newTag: local
+  - name: ag-ui-adapter
+    newTag: local
+  - name: rag-ingestion
+    newTag: local
+  - name: doc-to-md
     newTag: local
 
 patches:

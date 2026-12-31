@@ -1,0 +1,18 @@
+# On-demand ETL (local cluster): document-to-markdown.
+#
+# Enables the two disabled-in-base resources that make up this stage —
+# gotenberg (office → PDF) and the docmd Job — with the locally built image.
+# Apply with `make job-docmd` (or kubectl apply -k). gotenberg is a stock,
+# already-pinned image (gotenberg/gotenberg:8.15.0), so no retag is needed.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: iso-insight
+
+resources:
+  - ../base/26-gotenberg.yaml
+  - ../base/33-docmd.yaml
+
+images:
+  - name: doc-to-md
+    newTag: local

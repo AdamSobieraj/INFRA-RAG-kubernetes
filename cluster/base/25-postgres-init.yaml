@@ -1,8 +1,8 @@
 # One-shot: apply the RAG metrics DDL to Postgres.
 #
-# Reuses the agent-mcp image on purpose: it already ships
+# Reuses the rag-mcp-server image on purpose: it already ships
 #   * psycopg2 (the driver), and
-#   * the idempotent DDL at /app/buissnes_agent/init/*.sql
+#   * the idempotent DDL at /app/rag_mcp_server/adapters/db/schema/*.sql
 # so there is NO extra image to build or manage just to run three SQL files.
 #
 #   * an initContainer waits until the Postgres server accepts connections;
@@ -38,13 +38,13 @@ spec:
               done
       containers:
         - name: apply-ddl
-          image: iso-insight-mcp:latest
+          image: rag-mcp-server:latest
           imagePullPolicy: IfNotPresent
           env:
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: agent-mcp-secrets
+                  name: rag-stack-secrets
                   key: POSTGRES_PASSWORD
           command:
             - python
@@ -63,7 +63,7 @@ spec:
                   dbname="rag_metrics",
               )
               conn.autocommit = True
-              for path in sorted(glob.glob("/app/buissnes_agent/init/*.sql")):
+              for path in sorted(glob.glob("/app/rag_mcp_server/adapters/db/schema/*.sql")):
                   with open(path, encoding="utf-8") as fh:
                       sql = fh.read()
                   with conn.cursor() as cur:

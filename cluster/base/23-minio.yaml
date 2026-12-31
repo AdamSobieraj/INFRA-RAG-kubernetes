@@ -1,11 +1,12 @@
-# MinIO — S3-compatible object store for documents + manual metrics.
+# MinIO — S3-compatible object store for the RAG corpus (raw incoming docs +
+# generated markdown).
 #
 # StatefulSet + PVC: the source documents live here. Two Services:
 #   * minio         -> S3 API      (port 9000)  — what the MCP tier talks to
 #   * minio-console -> web console (port 9001)  — humans, for inspecting buckets
 #
 # Credentials (MINIO_ROOT_USER / MINIO_ROOT_PASSWORD) come from the
-# agent-mcp-secrets Secret, exactly like the app, so one place holds them.
+# rag-stack-secrets Secret, exactly like the app, so one place holds them.
 #
 # The minio-init-buckets Job creates the two buckets the app expects. It is
 # idempotent (--ignore-existing) and re-runnable.
@@ -67,12 +68,12 @@ spec:
             - name: MINIO_ROOT_USER
               valueFrom:
                 secretKeyRef:
-                  name: agent-mcp-secrets
+                  name: rag-stack-secrets
                   key: MINIO_ROOT_USER
             - name: MINIO_ROOT_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: agent-mcp-secrets
+                  name: rag-stack-secrets
                   key: MINIO_ROOT_PASSWORD
           ports:
             - name: s3
@@ -135,23 +136,23 @@ spec:
             - name: MINIO_ROOT_USER
               valueFrom:
                 secretKeyRef:
-                  name: agent-mcp-secrets
+                  name: rag-stack-secrets
                   key: MINIO_ROOT_USER
             - name: MINIO_ROOT_PASSWORD
               valueFrom:
                 secretKeyRef:
-                  name: agent-mcp-secrets
+                  name: rag-stack-secrets
                   key: MINIO_ROOT_PASSWORD
             - name: S3_BUCKET
               valueFrom:
                 configMapKeyRef:
-                  name: agent-mcp-config
+                  name: rag-stack-config
                   key: S3_BUCKET
-            - name: MANUAL_METRICS_S3_BUCKET
+            - name: DOCMD_INPUT_BUCKET
               valueFrom:
                 configMapKeyRef:
-                  name: agent-mcp-config
-                  key: MANUAL_METRICS_S3_BUCKET
+                  name: rag-stack-config
+                  key: DOCMD_INPUT_BUCKET
           command:
             - sh
             - -c
@@ -162,5 +163,5 @@ spec:
               done
               echo "creating buckets..."
               mc mb --ignore-existing "local/$S3_BUCKET"
-              mc mb --ignore-existing "local/$MANUAL_METRICS_S3_BUCKET"
-              echo "buckets ready: $S3_BUCKET, $MANUAL_METRICS_S3_BUCKET"
+              mc mb --ignore-existing "local/$DOCMD_INPUT_BUCKET"
+              echo "buckets ready: $S3_BUCKET, $DOCMD_INPUT_BUCKET"

@@ -1,0 +1,126 @@
+# rag-ingestion — the chunk+embed ETL Job (markdown in S3 → vectors in Qdrant).
+#
+# One-shot: reads markdown documents from S3_BUCKET (prefix general_markdown,
+# see profile "dev"), chunks + embeds them (embeddings from the EMBEDDING_*
+# env, i.e. the local LM Studio / prod endpoint) and upserts into the
+# iso20022_business Qdrant collection.
+#
+# Guard: if the collection is already non-empty and the profile is not
+# force_refresh, the Job logs "SKIP: Database not empty" and exits 0 —
+# re-running it on demand is therefore safe and idempotent.
+#
+# Disabled in base (see kustomization.yaml) — run it on demand via
+# `make job-ingest` (applies cluster/jobs/*-ingestion.yaml), AFTER
+# `make job-docmd` has produced the markdown.
+#
+# Profile: dev (data_source.type=s3, general_markdown, iso20022_business).
+# It is passed as a CLI flag — deliberately NOT via a global APP_PROFILE,
+# because "profile" means different things in each of the 5 services.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: rag-ingestion
+  labels:
+    app.kubernetes.io/name: rag-ingestion
+spec:
+  ttlSecondsAfterFinished: 3600
+  backoffLimit: 3
+  activeDeadlineSeconds: 43200 # 12h per attempt: embedding a big corpus can take hours
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: rag-ingestion
+    spec:
+      restartPolicy: Never
+      initContainers:
+        - name: wait-for-qdrant
+          image: rag-ingestion:latest
+          command:
+            - python
+            - -c
+            - |
+              import sys, time, urllib.request, urllib.error
+              url, deadline = sys.argv[1], time.time() + 300
+              while True:
+                  try:
+                      urllib.request.urlopen(url, timeout=5)
+                      break
+                  except urllib.error.HTTPError:
+                      break
+                  except Exception:
+                      if time.time() > deadline:
+                          print("timeout waiting for", url); sys.exit(1)
+                      time.sleep(2)
+            - http://qdrant:6333/readyz
+        - name: wait-for-minio
+          image: rag-ingestion:latest
+          command:
+            - python
+            - -c
+            - |
+              import sys, time, urllib.request, urllib.error
+              url, deadline = sys.argv[1], time.time() + 300
+              while True:
+                  try:
+                      urllib.request.urlopen(url, timeout=5)
+                      break
+                  except urllib.error.HTTPError:
+                      break
+                  except Exception:
+                      if time.time() > deadline:
+                          print("timeout waiting for", url); sys.exit(1)
+                      time.sleep(2)
+            - http://minio:9000/minio/health/live
+        # The embedding endpoint is external and NOT addressable by k8s name in
+        # the local overlay (raw IP, patched ConfigMap), so wait against the
+        # SAME EMBEDDING_BASE_URL the pipeline uses — not a service name.
+        - name: wait-for-llm
+          image: rag-ingestion:latest
+          env:
+            - name: EMBEDDING_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: rag-stack-config
+                  key: EMBEDDING_BASE_URL
+          command:
+            - python
+            - -c
+            - |
+              import os, time, urllib.request, urllib.error
+              url = os.environ["EMBEDDING_BASE_URL"].rstrip("/") + "/models"
+              deadline = time.time() + 600
+              while True:
+                  try:
+                      urllib.request.urlopen(url, timeout=5)
+                      break
+                  except urllib.error.HTTPError:
+                      break  # any HTTP answer means the server is up
+                  except Exception:
+                      if time.time() > deadline:
+                          print("timeout waiting for", url); sys.exit(1)
+                      time.sleep(3)
+      containers:
+        - name: ingestion
+          image: rag-ingestion:latest
+          imagePullPolicy: IfNotPresent
+          command:
+            - python
+            - -m
+            - rag_ingestion
+            - --profile
+            - dev
+          envFrom:
+            - configMapRef:
+                name: rag-stack-config
+            - secretRef:
+                name: rag-stack-secrets
+          securityContext:
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
